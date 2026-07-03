@@ -1,0 +1,23 @@
+services:
+  - type: web
+    name: market-dashboard
+    runtime: docker
+    plan: starter
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: HOST
+        value: 0.0.0.0
+      - key: PORT
+        value: 3000
+      - key: SHOONYA_CLIENT_ID
+        sync: false
+      - key: SHOONYA_SECRET
+        sync: false
+      - key: SHOONYA_USER_ID
+        sync: false
+      - key: SHOONYA_ACCESS_TOKEN
+        sync: false
+      - key: SCREENER_COOKIES
+        sync: false

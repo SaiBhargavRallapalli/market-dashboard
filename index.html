@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Market Dashboard — Daily Review</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo">📈</span>
+      <div>
+        <h1>Market Dashboard</h1>
+        <p class="sub">Daily Nifty / Sensex review &amp; watchlist</p>
+      </div>
+    </div>
+    <div class="topbar-right">
+      <span id="feedStatus" class="feed-status" title="Data source">○ Connecting…</span>
+      <span id="marketStatus" class="market-status">—</span>
+      <span id="clock" class="clock">--:--:-- IST</span>
+      <button id="resetBtn" class="ghost-btn" title="Clear saved data">Reset</button>
+    </div>
+  </header>
+
+  <div id="setupBanner" class="setup-banner" hidden>
+    <div class="setup-banner-text" id="setupBannerText"></div>
+    <button id="setupBannerDismiss" type="button" class="ghost-btn">Dismiss</button>
+  </div>
+
+  <!-- Index strip -->
+  <section class="index-strip" id="indexStrip"></section>
+
+  <main class="grid">
+    <!-- Left: sector heatmap -->
+    <section class="card heatmap-card">
+      <div class="card-head">
+        <h2>Sector Heatmap</h2>
+        <span class="hint">Day change %</span>
+      </div>
+      <div class="heatmap" id="heatmap"></div>
+    </section>
+
+    <!-- Middle: watchlist -->
+    <section class="card watchlist-card">
+      <div class="card-head">
+        <h2>Watchlist</h2>
+        <span class="hint"><span class="mini-badge needs">?</span> assess · <span class="dot note-dot"></span> notes</span>
+      </div>
+      <form class="add-row" id="addForm">
+        <input id="symbolInput" type="text" placeholder="Add symbol (e.g. RELIANCE)" autocomplete="off" />
+        <button type="submit">Add</button>
+      </form>
+      <div class="table-wrap">
+        <table class="watchlist">
+          <thead>
+            <tr><th>Symbol</th><th class="num">LTP</th><th class="num">Chg%</th><th class="num">P&amp;L</th><th></th></tr>
+          </thead>
+          <tbody id="watchBody"></tbody>
+        </table>
+      </div>
+      <p class="empty" id="emptyMsg" hidden>No stocks yet. Add one above.</p>
+      <div class="portfolio-summary" id="portfolioSummary" hidden>
+        <div class="ps-item"><span class="ps-label">Invested</span><span class="ps-val" id="psInvested">—</span></div>
+        <div class="ps-item"><span class="ps-label">Current</span><span class="ps-val" id="psCurrent">—</span></div>
+        <div class="ps-item"><span class="ps-label">Net P&amp;L</span><span class="ps-val" id="psPnl">—</span></div>
+      </div>
+    </section>
+
+    <!-- Right: detail panel -->
+    <section class="card detail-card" id="detailCard">
+      <div class="detail-empty" id="detailEmpty">
+        <p>Select a stock to see details, set an alert, and write your daily notes.</p>
+      </div>
+      <div class="detail-body" id="detailBody" hidden>
+        <div class="detail-head">
+          <div>
+            <h2 id="dSymbol">—</h2>
+            <span id="dExchange" class="tag">NSE</span>
+          </div>
+          <div class="detail-price">
+            <span id="dPrice" class="price">—</span>
+            <span id="dChange" class="change">—</span>
+          </div>
+        </div>
+
+        <svg id="spark" class="spark" viewBox="0 0 300 70" preserveAspectRatio="none"></svg>
+
+        <div class="stats" id="dStats"></div>
+
+        <div class="conv-badge-row">
+          <div id="convBadge" class="conv-badge none">Conviction: not assessed</div>
+          <button id="convOpen" type="button" class="conv-open-btn">🎯 Conviction Check</button>
+        </div>
+
+        <div class="holdings-block">
+          <div class="holdings-head">
+            <label>Holdings &amp; P&amp;L</label>
+            <button id="holdingSync" type="button" class="ghost-btn sync-btn" hidden title="Import from Shoonya demat">Sync Shoonya</button>
+          </div>
+          <div class="holdings-row">
+            <input id="qtyInput" type="number" min="0" step="1" placeholder="Qty" />
+            <input id="avgInput" type="number" min="0" step="0.05" placeholder="Avg cost" />
+            <button id="holdingSave" type="button">Save</button>
+          </div>
+          <div id="pnlDisplay" class="pnl-display"></div>
+        </div>
+
+        <div class="alert-block">
+          <label for="alertInput">Price alert</label>
+          <div class="alert-row">
+            <input id="alertInput" type="number" step="0.05" placeholder="Trigger price" />
+            <button id="alertSave" type="button">Set</button>
+          </div>
+          <span id="alertStatus" class="alert-status"></span>
+        </div>
+
+        <div class="notes-block">
+          <label for="notesArea">Daily notes &amp; thesis</label>
+          <textarea id="notesArea" rows="7" placeholder="Key levels, observations, thesis…"></textarea>
+          <span id="notesSaved" class="saved-flag">Saved ✓</span>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Conviction Check modal -->
+  <div class="modal-overlay" id="convModal" hidden>
+    <div class="modal">
+      <div class="modal-head">
+        <h2>3-Month Conviction Check — <span id="convSym">—</span></h2>
+        <button class="modal-close" id="convClose" type="button">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="conv-form">
+          <div class="cf-section">
+            <div class="cf-section-title">Business &amp; Momentum</div>
+            <div class="cf-group">
+              <label>Do you understand how the company makes money?</label>
+              <select id="cfBiz">
+                <option value="0">No / not really</option>
+                <option value="1">Somewhat</option>
+                <option value="2">Yes — I can explain it to a family member</option>
+              </select>
+              <span class="cf-help">Avoid buying a business you can't explain.</span>
+            </div>
+            <div class="cf-group">
+              <label>Earnings &amp; cash-flow momentum</label>
+              <select id="cfProfitTrend">
+                <option value="down">Declining</option>
+                <option value="flat">Stable</option>
+                <option value="up">Growing</option>
+              </select>
+              <span class="cf-help">Profitability, margins &amp; cash flow trend — where are earnings headed?</span>
+            </div>
+            <div class="cf-group">
+              <label>3-month price trend (chart direction)</label>
+              <select id="cfTrend">
+                <option value="up">Uptrend ↗ (lower-left to upper-right)</option>
+                <option value="side">Sideways →</option>
+                <option value="down">Downtrend ↘</option>
+              </select>
+              <span class="cf-help">Rising chart = good. A falling chart is a hard pass.</span>
+            </div>
+          </div>
+
+          <div class="cf-section">
+            <div class="cf-section-title">Valuation</div>
+            <div class="cf-group">
+              <label>P/E · Industry P/E · EPS growth %</label>
+              <div class="cf-inline">
+                <input id="cfPE" type="number" step="0.1" placeholder="P/E" />
+                <input id="cfPeerPE" type="number" step="0.1" placeholder="Industry P/E" />
+                <input id="cfGrowth" type="number" step="0.1" placeholder="Growth %" />
+              </div>
+              <span class="cf-help">Compare with industry/market P/E; growth feeds the PEG ratio (&lt;1 = undervalued).</span>
+            </div>
+            <div class="cf-group">
+              <label>P/B · EV/EBITDA</label>
+              <div class="cf-inline">
+                <input id="cfPB" type="number" step="0.1" placeholder="P/B" />
+                <input id="cfEvEbitda" type="number" step="0.1" placeholder="EV/EBITDA" />
+              </div>
+              <span class="cf-help">P/B &lt;1 = below book value (key for banks/financials). Lower EV/EBITDA = cheaper incl. debt.</span>
+            </div>
+          </div>
+
+          <div class="cf-section">
+            <div class="cf-section-title">Profitability &amp; Efficiency</div>
+            <div class="cf-group">
+              <label>Operating margin % · Industry %</label>
+              <div class="cf-inline">
+                <input id="cfOpm" type="number" step="0.1" placeholder="OPM %" />
+                <input id="cfIndOpm" type="number" step="0.1" placeholder="Industry %" />
+              </div>
+              <span class="cf-help">Higher margin = pricing power &amp; efficiency. Compare with the industry.</span>
+            </div>
+            <div class="cf-group">
+              <label>ROE %</label>
+              <input id="cfRoe" type="number" step="0.1" placeholder="Return on equity %" />
+              <span class="cf-help">Return shareholders earn — gauges management quality.</span>
+            </div>
+            <div class="cf-group">
+              <label>Asset turnover · Industry</label>
+              <div class="cf-inline">
+                <input id="cfAssetTurn" type="number" step="0.05" placeholder="Asset turnover" />
+                <input id="cfIndAT" type="number" step="0.05" placeholder="Industry" />
+              </div>
+              <span class="cf-help">Revenue generated per rupee of assets. Industry-specific — benchmark it.</span>
+            </div>
+          </div>
+
+          <div class="cf-section">
+            <div class="cf-section-title">Financial Health &amp; Risk</div>
+            <div class="cf-group">
+              <label>Debt/Equity · Industry</label>
+              <div class="cf-inline">
+                <input id="cfDe" type="number" step="0.05" placeholder="D/E" />
+                <input id="cfIndDe" type="number" step="0.05" placeholder="Industry" />
+              </div>
+              <span class="cf-help">Lower leverage = more growth room. Capital-intensive sectors run higher — compare.</span>
+            </div>
+            <div class="cf-group">
+              <label>Interest coverage · Current ratio</label>
+              <div class="cf-inline">
+                <input id="cfIntCov" type="number" step="0.1" placeholder="Int. coverage (x)" />
+                <input id="cfCurRatio" type="number" step="0.1" placeholder="Current ratio" />
+              </div>
+              <span class="cf-help">Coverage = ability to service debt. Current ratio &lt;1 is a liquidity concern.</span>
+            </div>
+            <div class="cf-group">
+              <label>Beta — 5-year volatility vs market</label>
+              <input id="cfBeta" type="number" step="0.05" placeholder="e.g. 0.90" />
+              <span class="cf-help">&lt;1 = defensive/safer · &gt;1 = higher risk. Lower is steadier for a 3-month hold.</span>
+            </div>
+          </div>
+
+          <div class="cf-section">
+            <div class="cf-section-title">Income</div>
+            <div class="cf-group">
+              <label>Dividend yield %</label>
+              <input id="cfDiv" type="number" step="0.1" placeholder="e.g. 2.5" />
+              <span class="cf-help">Pays you regardless of price — but check the dividend is sustainable.</span>
+            </div>
+          </div>
+        </div>
+        <div class="conv-result" id="convResult"></div>
+      </div>
+      <div class="modal-foot">
+        <span class="conv-foot-hint">Updates live · saved per stock</span>
+        <button id="convSave" type="button">Save assessment</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" hidden></div>
+
+  <script src="app.js"></script>
+</body>
+</html>

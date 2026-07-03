@@ -1,0 +1,7 @@
+node_modules/
+.env
+data/shoonya-session.json
+data/symbol-map.json
+data/fundamentals-cache/
+data/industries-cache.json
+.DS_Store

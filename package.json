@@ -1,0 +1,31 @@
+{
+  "name": "market-dashboard",
+  "version": "1.0.0",
+  "type": "module",
+  "main": "server/index.js",
+  "scripts": {
+    "start": "node server/index.js",
+    "login": "node scripts/shoonya-login.js",
+    "login:auto": "node scripts/shoonya-login.js --auto",
+    "setup:browser": "npx playwright install chromium",
+    "dev": "node server/index.js",
+    "docker:up": "docker compose up -d --build",
+    "docker:down": "docker compose down"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "description": "NSE market dashboard with Shoonya live data and Screener fundamentals",
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "cheerio": "^1.2.0",
+    "dotenv": "^17.4.2",
+    "express": "^5.2.1",
+    "otplib": "^13.4.1",
+    "playwright": "^1.61.1",
+    "screener-india": "^1.0.1",
+    "shoonya-api-js": "^1.2.2"
+  }
+}
