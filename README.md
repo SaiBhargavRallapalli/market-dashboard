@@ -98,6 +98,7 @@ See **[DEPLOYMENT.md](./DEPLOYMENT.md)** for platform options.
 | Conviction form pre-fill | Screener.in (cached 24h) |
 | Industry P/E, OPM benchmarks | Screener industries + peer medians |
 | Holdings sync | UI button + `GET /api/holdings` (Shoonya demat) |
+| Analyst desk (tips / trading / investing / options) | Illustrative pack via `GET /api/analyst` |
 
 ## API endpoints
 
@@ -109,6 +110,7 @@ See **[DEPLOYMENT.md](./DEPLOYMENT.md)** for platform options.
 | `POST /api/watchlist` | `{ "symbols": ["RELIANCE","TCS"] }` |
 | `GET /api/fundamentals/:symbol` | Screener fundamentals |
 | `GET /api/holdings` | Demat holdings from Shoonya |
+| `GET /api/analyst` | Illustrative tips, trading, investing & options ideas |
 
 ## Optional: Screener rate limits
 

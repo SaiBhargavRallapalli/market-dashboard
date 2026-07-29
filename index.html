@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Market Dashboard — Daily Review</title>
+<title>Market Dashboard — Analyst Desk</title>
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
 <link rel="stylesheet" href="styles.css" />
@@ -14,7 +14,7 @@
       <span class="logo">📈</span>
       <div>
         <h1>Market Dashboard</h1>
-        <p class="sub">Daily Nifty / Sensex review &amp; watchlist</p>
+        <p class="sub">NSE review · watchlist · analyst desk</p>
       </div>
     </div>
     <div class="topbar-right">
@@ -25,15 +25,28 @@
     </div>
   </header>
 
+  <nav class="view-nav" aria-label="Dashboard sections">
+    <button type="button" class="view-tab active" data-view="live" id="tabLive">Live desk</button>
+    <button type="button" class="view-tab" data-view="analyst" id="tabAnalyst">Analyst desk</button>
+  </nav>
+
   <div id="setupBanner" class="setup-banner" hidden>
     <div class="setup-banner-text" id="setupBannerText"></div>
     <button id="setupBannerDismiss" type="button" class="ghost-btn">Dismiss</button>
   </div>
 
+  <aside class="risk-disclaimer" role="note">
+    <strong>Risk &amp; disclaimer:</strong>
+    Analysis suggestions are educational / illustrative only — not SEBI-registered advice,
+    not a guarantee of returns, and not an offer to trade. Past performance ≠ future results.
+    Options can result in total loss of premium (and more for some strategies). Consult a
+    SEBI-registered adviser before acting.
+  </aside>
+
   <!-- Index strip -->
   <section class="index-strip" id="indexStrip"></section>
 
-  <main class="grid">
+  <main class="grid" id="liveView">
     <!-- Left: sector heatmap -->
     <section class="card heatmap-card">
       <div class="card-head">
@@ -124,6 +137,68 @@
         </div>
       </div>
     </section>
+  </main>
+
+  <!-- Analyst desk: tips, trading, investing, options -->
+  <main class="analyst-view" id="analystView" hidden>
+    <header class="analyst-hero card">
+      <div class="analyst-hero-main">
+        <div class="analyst-kicker">Illustrative research desk · India (NSE)</div>
+        <h2>Analyst desk</h2>
+        <p id="analystBiasNote" class="analyst-lead">Loading desk view…</p>
+      </div>
+      <div class="analyst-meta">
+        <div class="analyst-meta-row"><span class="muted">As of</span><strong id="analystAsOf">—</strong></div>
+        <div class="analyst-meta-row"><span class="muted">Regime</span><strong id="analystRegime">—</strong></div>
+        <div class="analyst-meta-row"><span class="muted">Bias</span><span id="analystBias" class="bias-pill">—</span></div>
+      </div>
+    </header>
+
+    <nav class="analyst-subnav" aria-label="Analyst sections">
+      <button type="button" class="analyst-subtab active" data-panel="tips">Market tips</button>
+      <button type="button" class="analyst-subtab" data-panel="trading">Trading ideas</button>
+      <button type="button" class="analyst-subtab" data-panel="investing">Investment ideas</button>
+      <button type="button" class="analyst-subtab" data-panel="options">Options ideas</button>
+    </nav>
+
+    <section class="analyst-panel card" id="panelTips" data-panel="tips">
+      <div class="card-head">
+        <h2>Market tips &amp; education</h2>
+        <span class="hint">Process · risk · regime awareness</span>
+      </div>
+      <div class="tip-grid" id="tipsGrid"></div>
+    </section>
+
+    <section class="analyst-panel card" id="panelTrading" data-panel="trading" hidden>
+      <div class="card-head">
+        <h2>Trading suggestions</h2>
+        <span class="hint">Short / medium horizon · illustrative levels</span>
+      </div>
+      <div class="idea-filters" id="tradingFilters">
+        <button type="button" class="chip active" data-filter="all">All</button>
+        <button type="button" class="chip" data-filter="short">Short term</button>
+        <button type="button" class="chip" data-filter="medium">Medium term</button>
+      </div>
+      <div class="idea-list" id="tradingList"></div>
+    </section>
+
+    <section class="analyst-panel card" id="panelInvesting" data-panel="investing" hidden>
+      <div class="card-head">
+        <h2>Investment suggestions</h2>
+        <span class="hint">Longer horizon · themes &amp; fundamentals</span>
+      </div>
+      <div class="idea-list" id="investingList"></div>
+    </section>
+
+    <section class="analyst-panel card" id="panelOptions" data-panel="options" hidden>
+      <div class="card-head">
+        <h2>Options trading ideas</h2>
+        <span class="hint">Defined-risk preference · conceptual structures</span>
+      </div>
+      <div class="idea-list" id="optionsList"></div>
+    </section>
+
+    <footer class="analyst-disclaimer card" id="analystDisclaimer"></footer>
   </main>
 
   <!-- Conviction Check modal -->
