@@ -6,6 +6,7 @@ import { shoonyaFeed } from "./shoonya-feed.js";
 import { getFundamentals } from "./fundamentals.js";
 import { INDICES } from "./instruments.js";
 import { ensureShoonyaSession } from "./shoonya-login.js";
+import { getAnalystDesk } from "./analyst.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -93,6 +94,11 @@ app.get("/api/holdings", async (_req, res) => {
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
+});
+
+/** Illustrative tips / trading / investing / options desk (educational, not live signals). */
+app.get("/api/analyst", (_req, res) => {
+  res.json(getAnalystDesk());
 });
 
 /** Shoonya OAuth redirect — register this full URL in PRISM (must be https://) */
