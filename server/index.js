@@ -9,6 +9,9 @@ import { ensureShoonyaSession } from "./shoonya-login.js";
 import { getAnalystDesk } from "./analyst.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
+const PUBLIC_DIR = join(__dirname, "..", "public");
+const isVercel = Boolean(process.env.VERCEL);
+
 const app = express();
 app.use(express.json());
 
@@ -42,6 +45,8 @@ app.get("/api/status", (_req, res) => {
       liveConnected: shoonyaStatus.connected,
       fundamentalsAvailable: true,
       holdingsAvailable: hasCreds && Boolean(config.shoonya.accessToken),
+      platform: isVercel ? "vercel" : "node",
+      liveFeedSupported: !isVercel,
     },
   });
 });
@@ -120,9 +125,10 @@ app.get("/shoonya/callback", (req, res) => {
 </body></html>`);
 });
 
-app.use(express.static(join(__dirname, "..")));
+// Local/Docker: serve the SPA from public/. On Vercel, public/ is CDN-hosted and express.static is ignored.
+app.use(express.static(PUBLIC_DIR));
 
-async function boot() {
+async function bootLocal() {
   if (hasShoonyaCredentials()) {
     try {
       await ensureShoonyaSession();
@@ -148,4 +154,9 @@ async function boot() {
   });
 }
 
-boot();
+export default app;
+
+// Vercel imports this module as a serverless function — do not listen() or open broker websockets.
+if (!isVercel) {
+  bootLocal();
+}

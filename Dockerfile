@@ -7,7 +7,7 @@ RUN npm ci --omit=dev
 
 COPY server ./server
 COPY scripts ./scripts
-COPY index.html app.js styles.css ./
+COPY public ./public
 
 RUN mkdir -p data
 
