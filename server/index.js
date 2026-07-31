@@ -9,6 +9,9 @@ import { ensureShoonyaSession } from "./shoonya-login.js";
 import { getAnalystDesk } from "./analyst.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
+const PUBLIC_DIR = join(__dirname, "..", "public");
+const isVercel = Boolean(process.env.VERCEL);
+
 const app = express();
 app.use(express.json());
 
@@ -42,6 +45,8 @@ app.get("/api/status", (_req, res) => {
       liveConnected: shoonyaStatus.connected,
       fundamentalsAvailable: true,
       holdingsAvailable: hasCreds && Boolean(config.shoonya.accessToken),
+      platform: isVercel ? "vercel" : "node",
+      liveFeedSupported: !isVercel,
     },
   });
 });
@@ -98,6 +103,7 @@ app.get("/api/holdings", async (_req, res) => {
 
 /** Illustrative tips / trading / investing / options desk (educational, not live signals). */
 app.get("/api/analyst", (_req, res) => {
+  res.setHeader("Cache-Control", "public, max-age=60");
   res.json(getAnalystDesk());
 });
 
@@ -119,9 +125,20 @@ app.get("/shoonya/callback", (req, res) => {
 </body></html>`);
 });
 
-app.use(express.static(join(__dirname, "..")));
+// Serve the SPA from public/. On Vercel, express.static is ignored by the platform,
+// so we also register explicit handlers (files included via vercel.json includeFiles).
+app.use(express.static(PUBLIC_DIR));
+app.get(["/", "/index.html"], (_req, res) => {
+  res.sendFile(join(PUBLIC_DIR, "index.html"));
+});
+app.get("/app.js", (_req, res) => {
+  res.type("application/javascript").sendFile(join(PUBLIC_DIR, "app.js"));
+});
+app.get("/styles.css", (_req, res) => {
+  res.type("text/css").sendFile(join(PUBLIC_DIR, "styles.css"));
+});
 
-async function boot() {
+async function bootLocal() {
   if (hasShoonyaCredentials()) {
     try {
       await ensureShoonyaSession();
@@ -147,4 +164,9 @@ async function boot() {
   });
 }
 
-boot();
+export default app;
+
+// Vercel imports this module as a serverless function — do not listen() or open broker websockets.
+if (!isVercel) {
+  bootLocal();
+}

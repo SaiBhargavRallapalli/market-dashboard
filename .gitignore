@@ -5,3 +5,5 @@ data/symbol-map.json
 data/fundamentals-cache/
 data/industries-cache.json
 .DS_Store
+.vercel
+.env*

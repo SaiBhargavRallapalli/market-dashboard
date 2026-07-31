@@ -11,23 +11,32 @@ This app is a **long-running Node.js server** with WebSocket (Shoonya) and Serve
 | **Railway** | ✅ Good | ✅ | ✅ | Persistent service + volume for `data/` |
 | **Render** | ✅ Good | ✅ | ✅ | Use `render.yaml` (Docker web service) |
 | **Fly.io** | ✅ Good | ✅ | ✅ | Allocate static egress IP for Shoonya |
-| **Vercel** | ❌ Not suitable | ❌ | ⚠️ Partial | No long-lived WebSocket/SSE; ephemeral disk |
+| **Vercel** | ✅ Demo + APIs | ❌ | ✅ | Use `server.js` + `public/`; no long-lived WS/SSE |
 
 ---
 
-## Option 1: Vercel — not recommended
+## Option 1: Vercel — demo / API hosting
 
-**Verdict: not feasible for the full product.**
+**Verdict: good for the public demo + REST APIs; not for always-on Shoonya live quotes.**
 
-| Requirement | Vercel limitation |
-|-------------|-------------------|
-| Shoonya WebSocket feed | Serverless functions cannot hold persistent outbound WebSockets |
-| SSE `/api/stream` | Hobby/Pro timeouts (10–300s) break always-on quote streams |
-| `data/` session & cache | Filesystem is ephemeral between invocations |
-| Playwright auto-login | Not supported in serverless runtime |
-| Shoonya IP whitelist | Egress IPs are not stable on serverless |
+Deploy with Vercel CLI (`vercel --prod`) or Git integration. Config in-repo:
 
-You *could* deploy only the static frontend to Vercel and point it at a separate API host—but the API must run elsewhere (Docker VPS, Railway, etc.). Vercel alone cannot host this app as designed.
+- `server.js` — Express entry for Vercel zero-config detection
+- `public/` — static UI (`index.html`, `app.js`, `styles.css`) served by the CDN
+- `vercel.json` — skip Playwright browser download; function duration / data includes
+
+| Feature on Vercel | Works? |
+|-------------------|--------|
+| Demo UI + simulated prices | ✅ |
+| `/api/health`, `/api/status`, `/api/analyst` | ✅ |
+| Screener fundamentals (`/api/fundamentals`) | ✅ (rate limits possible) |
+| Shoonya live WebSocket + long-lived SSE | ❌ Use local/Docker/Railway |
+| Playwright auto-login | ❌ Run `npm run login` locally |
+
+Optional env vars in the Vercel dashboard (live brokerage still needs a persistent host):
+
+- `SHOONYA_CLIENT_ID`, `SHOONYA_SECRET`, `SHOONYA_USER_ID`, `SHOONYA_ACCESS_TOKEN`
+- `SCREENER_COOKIES` (if Screener rate-limits you)
 
 ---
 

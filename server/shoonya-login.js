@@ -3,7 +3,6 @@ import { writeFileSync, mkdirSync, existsSync, readFileSync } from "fs";
 import { dirname, join } from "path";
 import { fileURLToPath } from "url";
 import { generateSync } from "otplib";
-import { chromium } from "playwright";
 import { config } from "./config.js";
 import { exchangeAccessToken } from "./shoonya-auth.js";
 
@@ -24,6 +23,8 @@ function extractCodeFromUrl(url) {
 }
 
 export async function fetchAuthCodeViaBrowser({ clientId, userId, password, totpSecret }) {
+  // Lazy-load Playwright so serverless / Vercel bundles stay lean (login is local-only).
+  const { chromium } = await import("playwright");
   const totp = generateSync({ secret: totpSecret.replace(/\s/g, "") });
   const loginUrl =
     `https://trade.shoonya.com/OAuthlogin/investor-entry-level/login` +

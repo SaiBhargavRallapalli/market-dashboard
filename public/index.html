@@ -25,9 +25,9 @@
     </div>
   </header>
 
-  <nav class="view-nav" aria-label="Dashboard sections">
-    <button type="button" class="view-tab active" data-view="live" id="tabLive">Live desk</button>
-    <button type="button" class="view-tab" data-view="analyst" id="tabAnalyst">Analyst desk</button>
+  <nav class="view-nav" role="tablist" aria-label="Dashboard sections">
+    <button type="button" class="view-tab active" role="tab" data-view="live" id="tabLive" aria-selected="true" aria-controls="liveView" tabindex="0">Live desk</button>
+    <button type="button" class="view-tab" role="tab" data-view="analyst" id="tabAnalyst" aria-selected="false" aria-controls="analystView" tabindex="-1">Analyst desk</button>
   </nav>
 
   <div id="setupBanner" class="setup-banner" hidden>
@@ -46,14 +46,14 @@
   <!-- Index strip -->
   <section class="index-strip" id="indexStrip"></section>
 
-  <main class="grid" id="liveView">
+  <main class="grid" id="liveView" role="tabpanel" aria-labelledby="tabLive">
     <!-- Left: sector heatmap -->
     <section class="card heatmap-card">
       <div class="card-head">
         <h2>Sector Heatmap</h2>
         <span class="hint">Day change %</span>
       </div>
-      <div class="heatmap" id="heatmap"></div>
+      <div class="heatmap" id="heatmap" aria-live="polite"></div>
     </section>
 
     <!-- Middle: watchlist -->
@@ -63,7 +63,8 @@
         <span class="hint"><span class="mini-badge needs">?</span> assess · <span class="dot note-dot"></span> notes</span>
       </div>
       <form class="add-row" id="addForm">
-        <input id="symbolInput" type="text" placeholder="Add symbol (e.g. RELIANCE)" autocomplete="off" />
+        <input id="symbolInput" type="text" list="symbolSuggestions" placeholder="Add symbol (e.g. RELIANCE)" autocomplete="off" aria-label="Add symbol to watchlist" />
+        <datalist id="symbolSuggestions"></datalist>
         <button type="submit">Add</button>
       </form>
       <div class="table-wrap">
@@ -140,60 +141,87 @@
   </main>
 
   <!-- Analyst desk: tips, trading, investing, options -->
-  <main class="analyst-view" id="analystView" hidden>
+  <main class="analyst-view" id="analystView" role="tabpanel" aria-labelledby="tabAnalyst" hidden>
     <header class="analyst-hero card">
       <div class="analyst-hero-main">
         <div class="analyst-kicker">Illustrative research desk · India (NSE)</div>
         <h2>Analyst desk</h2>
         <p id="analystBiasNote" class="analyst-lead">Loading desk view…</p>
+        <p id="analystStatus" class="analyst-status" aria-live="polite"></p>
       </div>
       <div class="analyst-meta">
         <div class="analyst-meta-row"><span class="muted">As of</span><strong id="analystAsOf">—</strong></div>
+        <div class="analyst-meta-row"><span class="muted">Updated</span><strong id="analystUpdated">—</strong></div>
         <div class="analyst-meta-row"><span class="muted">Regime</span><strong id="analystRegime">—</strong></div>
         <div class="analyst-meta-row"><span class="muted">Bias</span><span id="analystBias" class="bias-pill">—</span></div>
+        <button type="button" class="ghost-btn analyst-refresh" id="analystRefresh" title="Refresh analyst pack">Refresh</button>
       </div>
     </header>
 
-    <nav class="analyst-subnav" aria-label="Analyst sections">
-      <button type="button" class="analyst-subtab active" data-panel="tips">Market tips</button>
-      <button type="button" class="analyst-subtab" data-panel="trading">Trading ideas</button>
-      <button type="button" class="analyst-subtab" data-panel="investing">Investment ideas</button>
-      <button type="button" class="analyst-subtab" data-panel="options">Options ideas</button>
+    <nav class="analyst-subnav" role="tablist" aria-label="Analyst sections">
+      <button type="button" class="analyst-subtab active" role="tab" data-panel="tips" aria-selected="true" aria-controls="panelTips" tabindex="0">Market tips</button>
+      <button type="button" class="analyst-subtab" role="tab" data-panel="trading" aria-selected="false" aria-controls="panelTrading" tabindex="-1">Trading ideas</button>
+      <button type="button" class="analyst-subtab" role="tab" data-panel="investing" aria-selected="false" aria-controls="panelInvesting" tabindex="-1">Investment ideas</button>
+      <button type="button" class="analyst-subtab" role="tab" data-panel="options" aria-selected="false" aria-controls="panelOptions" tabindex="-1">Options ideas</button>
     </nav>
 
-    <section class="analyst-panel card" id="panelTips" data-panel="tips">
+    <section class="analyst-panel card" id="panelTips" role="tabpanel" data-panel="tips" aria-labelledby="tabTipsLabel">
       <div class="card-head">
-        <h2>Market tips &amp; education</h2>
+        <h2 id="tabTipsLabel">Market tips &amp; education</h2>
         <span class="hint">Process · risk · regime awareness</span>
+      </div>
+      <div class="idea-filters" id="tipsFilters" aria-label="Tip difficulty filters">
+        <button type="button" class="chip active" data-tip-filter="all">All levels</button>
+        <button type="button" class="chip" data-tip-filter="beginner">Beginner</button>
+        <button type="button" class="chip" data-tip-filter="intermediate">Intermediate</button>
+        <button type="button" class="chip" data-tip-filter="advanced">Advanced</button>
       </div>
       <div class="tip-grid" id="tipsGrid"></div>
     </section>
 
-    <section class="analyst-panel card" id="panelTrading" data-panel="trading" hidden>
+    <section class="analyst-panel card" id="panelTrading" role="tabpanel" data-panel="trading" aria-labelledby="tabTradingLabel" hidden>
       <div class="card-head">
-        <h2>Trading suggestions</h2>
+        <h2 id="tabTradingLabel">Trading suggestions</h2>
         <span class="hint">Short / medium horizon · illustrative levels</span>
       </div>
-      <div class="idea-filters" id="tradingFilters">
+      <div class="idea-filters" id="tradingFilters" aria-label="Trading filters">
+        <span class="filter-group-label">Horizon</span>
         <button type="button" class="chip active" data-filter="all">All</button>
         <button type="button" class="chip" data-filter="short">Short term</button>
         <button type="button" class="chip" data-filter="medium">Medium term</button>
+        <span class="filter-group-label">Risk</span>
+        <button type="button" class="chip active" data-risk-filter="all">All risk</button>
+        <button type="button" class="chip" data-risk-filter="low">Low</button>
+        <button type="button" class="chip" data-risk-filter="medium">Medium</button>
+        <button type="button" class="chip" data-risk-filter="high">High</button>
       </div>
       <div class="idea-list" id="tradingList"></div>
     </section>
 
-    <section class="analyst-panel card" id="panelInvesting" data-panel="investing" hidden>
+    <section class="analyst-panel card" id="panelInvesting" role="tabpanel" data-panel="investing" aria-labelledby="tabInvestingLabel" hidden>
       <div class="card-head">
-        <h2>Investment suggestions</h2>
+        <h2 id="tabInvestingLabel">Investment suggestions</h2>
         <span class="hint">Longer horizon · themes &amp; fundamentals</span>
+      </div>
+      <div class="idea-filters" id="investingFilters" aria-label="Investment risk filters">
+        <button type="button" class="chip active" data-risk-filter="all">All risk</button>
+        <button type="button" class="chip" data-risk-filter="low">Low</button>
+        <button type="button" class="chip" data-risk-filter="medium">Medium</button>
+        <button type="button" class="chip" data-risk-filter="high">High</button>
       </div>
       <div class="idea-list" id="investingList"></div>
     </section>
 
-    <section class="analyst-panel card" id="panelOptions" data-panel="options" hidden>
+    <section class="analyst-panel card" id="panelOptions" role="tabpanel" data-panel="options" aria-labelledby="tabOptionsLabel" hidden>
       <div class="card-head">
-        <h2>Options trading ideas</h2>
+        <h2 id="tabOptionsLabel">Options trading ideas</h2>
         <span class="hint">Defined-risk preference · conceptual structures</span>
+      </div>
+      <div class="idea-filters" id="optionsFilters" aria-label="Options risk filters">
+        <button type="button" class="chip active" data-risk-filter="all">All risk</button>
+        <button type="button" class="chip" data-risk-filter="low">Low</button>
+        <button type="button" class="chip" data-risk-filter="medium">Medium</button>
+        <button type="button" class="chip" data-risk-filter="high">High</button>
       </div>
       <div class="idea-list" id="optionsList"></div>
     </section>
