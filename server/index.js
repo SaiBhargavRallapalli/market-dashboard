@@ -98,6 +98,7 @@ app.get("/api/holdings", async (_req, res) => {
 
 /** Illustrative tips / trading / investing / options desk (educational, not live signals). */
 app.get("/api/analyst", (_req, res) => {
+  res.setHeader("Cache-Control", "public, max-age=60");
   res.json(getAnalystDesk());
 });
 

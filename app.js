@@ -9,6 +9,28 @@ let liveMode = false;
 let serverMode = "demo"; // demo | connecting | live
 let eventSource = null;
 const fundamentalsCache = {};
+const ANALYST_CACHE_KEY = "market-dashboard-analyst-v1";
+const ANALYST_CACHE_TTL_MS = 5 * 60 * 1000;
+
+/* Batched DOM updates — coalesce quote/tick storms into one paint */
+const dirty = { indices: false, heatmap: false, watchlist: false, detail: false };
+let rafPending = false;
+function scheduleRender(flags = {}) {
+  if (flags.indices) dirty.indices = true;
+  if (flags.heatmap) dirty.heatmap = true;
+  if (flags.watchlist) dirty.watchlist = true;
+  if (flags.detail) dirty.detail = true;
+  if (rafPending) return;
+  rafPending = true;
+  requestAnimationFrame(() => {
+    rafPending = false;
+    if (dirty.indices) renderIndices();
+    if (dirty.heatmap) renderHeatmap();
+    if (dirty.watchlist) renderWatchlist();
+    if (dirty.detail && state.selected) renderDetail();
+    dirty.indices = dirty.heatmap = dirty.watchlist = dirty.detail = false;
+  });
+}
 
 /* ---------- seed reference data ---------- */
 const INDICES = [
@@ -390,15 +412,18 @@ function connectLiveFeed() {
     const { sym, quote } = JSON.parse(e.data);
     applyLiveQuote(sym, quote);
     checkAlerts();
-    renderIndices();
-    renderWatchlist();
-    if (state.selected === sym) renderDetail();
+    const isIndex = INDICES.some((i) => i.sym === sym);
+    scheduleRender({
+      indices: isIndex,
+      watchlist: !isIndex && state.watchlist.includes(sym),
+      detail: state.selected === sym,
+    });
   });
 
   eventSource.addEventListener("sector", (e) => {
     const { sector, pct } = JSON.parse(e.data);
     if (sectorQuotes[sector]) sectorQuotes[sector].pct = pct;
-    renderHeatmap();
+    scheduleRender({ heatmap: true });
   });
 
   eventSource.onerror = () => {
@@ -485,12 +510,12 @@ function renderWatchlist() {
     const pnlCell = pos
       ? `<span class="${cls(pos.pnlPct)}">${sign(pos.pnlPct)}${pos.pnlPct.toFixed(2)}%</span>`
       : `<span class="pnl-muted">—</span>`;
-    return `<tr data-sym="${s}" class="${active}">
+    return `<tr data-sym="${s}" class="${active}" tabindex="0" role="button" aria-label="Select ${s}">
       <td><span class="sym-cell">${needsAssess ? '<span class="mini-badge needs" title="Needs conviction assessment">?</span>' : ""}${hasNote ? '<span class="dot note-dot" title="Has notes"></span>' : ""}${s}</span></td>
       <td class="num">${fmt(q.price)}</td>
       <td class="num ${cls(ch)}">${sign(ch)}${ch.toFixed(2)}%</td>
       <td class="num pnl-cell">${pnlCell}</td>
-      <td class="num"><button class="remove-btn" data-remove="${s}" title="Remove">×</button></td>
+      <td class="num"><button class="remove-btn" data-remove="${s}" title="Remove ${s}" aria-label="Remove ${s}">×</button></td>
     </tr>`;
   }).join("");
   renderPortfolioSummary();
@@ -735,12 +760,23 @@ function toast(msg) {
 
 /* ---------- analyst desk ---------- */
 let analystData = null;
+let analystSource = "none"; // api | cache | fallback | loading
+let analystLoadedAt = null;
 let tradingHorizonFilter = "all";
+let tradingRiskFilter = "all";
+let investingRiskFilter = "all";
+let optionsRiskFilter = "all";
+let tipsDifficultyFilter = "all";
 let currentView = "live"; // live | analyst
 let analystPanel = "tips"; // tips | trading | investing | options
+let analystLoadPromise = null;
+
+const RISK_RANK = { low: 0, medium: 1, high: 2 };
+const DIFF_RANK = { beginner: 0, intermediate: 1, advanced: 2 };
 
 const FALLBACK_ANALYST = {
   asOf: new Date().toISOString().slice(0, 10),
+  generatedAt: new Date().toISOString(),
   marketRegime: "Illustrative desk · connect server for latest pack",
   bias: "neutral",
   biasNote:
@@ -772,12 +808,27 @@ function escapeHtml(s) {
 
 function riskBadge(risk) {
   const r = risk || "medium";
-  return `<span class="badge risk-${escapeHtml(r)}">Risk: ${escapeHtml(r)}</span>`;
+  return `<span class="badge risk-${escapeHtml(r)}" title="Illustrative risk band">Risk: ${escapeHtml(r)}</span>`;
 }
 
 function biasBadge(bias) {
   if (!bias) return "";
   return `<span class="badge bias-${escapeHtml(bias)}">${escapeHtml(bias)}</span>`;
+}
+
+function confidenceBadge(row) {
+  const risk = row.risk || "medium";
+  const horizon = row.horizon || "medium";
+  let label = "Illustrative";
+  let clsName = "conf-mid";
+  if (risk === "low" && (horizon === "long" || horizon === "medium")) {
+    label = "Higher process fit";
+    clsName = "conf-high";
+  } else if (risk === "high" || horizon === "short") {
+    label = "Higher uncertainty";
+    clsName = "conf-low";
+  }
+  return `<span class="badge conf-badge ${clsName}" title="Not a probability of profit — process / risk framing only">${escapeHtml(label)}</span>`;
 }
 
 function isWatchableSymbol(sym) {
@@ -788,7 +839,110 @@ function isWatchableSymbol(sym) {
 
 function watchBtn(sym) {
   if (!isWatchableSymbol(sym)) return "";
+  const onList = state.watchlist.includes(String(sym).toUpperCase());
+  if (onList) {
+    return `<span class="chip watch-chip on-list" title="Already on watchlist">On list</span>`;
+  }
   return `<button type="button" class="chip watch-chip" data-watch="${escapeHtml(sym)}">+ Watch</button>`;
+}
+
+function formatUpdated(iso) {
+  if (!iso) return "—";
+  try {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return String(iso).slice(0, 16);
+    return d.toLocaleString("en-IN", {
+      timeZone: "Asia/Kolkata",
+      day: "2-digit",
+      month: "short",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    }) + " IST";
+  } catch {
+    return "—";
+  }
+}
+
+function setAnalystStatus(msg, kind = "") {
+  const el = $("analystStatus");
+  if (!el) return;
+  el.textContent = msg || "";
+  el.className = "analyst-status" + (kind ? " " + kind : "");
+}
+
+function sortByRiskThenId(list) {
+  return [...(list || [])].sort((a, b) => {
+    const ra = RISK_RANK[a.risk] ?? 9;
+    const rb = RISK_RANK[b.risk] ?? 9;
+    if (ra !== rb) return ra - rb;
+    return String(a.id || "").localeCompare(String(b.id || ""));
+  });
+}
+
+function sortTips(list) {
+  return [...(list || [])].sort((a, b) => {
+    const da = DIFF_RANK[a.difficulty] ?? 9;
+    const db = DIFF_RANK[b.difficulty] ?? 9;
+    if (da !== db) return da - db;
+    return String(a.title || "").localeCompare(String(b.title || ""));
+  });
+}
+
+function sortTrading(list) {
+  const bias = (analystData || FALLBACK_ANALYST).bias;
+  return [...(list || [])].sort((a, b) => {
+    const aAlign = a.bias === bias || a.bias === "neutral" ? 0 : 1;
+    const bAlign = b.bias === bias || b.bias === "neutral" ? 0 : 1;
+    if (aAlign !== bAlign) return aAlign - bAlign;
+    const ra = RISK_RANK[a.risk] ?? 9;
+    const rb = RISK_RANK[b.risk] ?? 9;
+    if (ra !== rb) return ra - rb;
+    return String(a.symbol || "").localeCompare(String(b.symbol || ""));
+  });
+}
+
+function emptyState(title, detail) {
+  return `<div class="empty-state" role="status">
+    <p class="empty-title">${escapeHtml(title)}</p>
+    <p class="empty-detail">${escapeHtml(detail)}</p>
+  </div>`;
+}
+
+function loadingState(label) {
+  return `<div class="empty-state loading-state" role="status" aria-busy="true">
+    <div class="skeleton-row"></div>
+    <div class="skeleton-row short"></div>
+    <p class="empty-detail">${escapeHtml(label)}</p>
+  </div>`;
+}
+
+function wireTablist(containerSelector, onActivate) {
+  const root = document.querySelector(containerSelector);
+  if (!root) return;
+  root.addEventListener("keydown", (e) => {
+    const tabs = [...root.querySelectorAll('[role="tab"]')];
+    const i = tabs.indexOf(document.activeElement);
+    if (i < 0) return;
+    let next = -1;
+    if (e.key === "ArrowRight" || e.key === "ArrowDown") next = (i + 1) % tabs.length;
+    else if (e.key === "ArrowLeft" || e.key === "ArrowUp") next = (i - 1 + tabs.length) % tabs.length;
+    else if (e.key === "Home") next = 0;
+    else if (e.key === "End") next = tabs.length - 1;
+    if (next < 0) return;
+    e.preventDefault();
+    tabs[next].focus();
+    onActivate(tabs[next]);
+  });
+}
+
+function syncTabAria(selector, activeKey, keyAttr) {
+  document.querySelectorAll(selector).forEach((btn) => {
+    const on = btn.dataset[keyAttr] === activeKey;
+    btn.classList.toggle("active", on);
+    btn.setAttribute("aria-selected", on ? "true" : "false");
+    btn.tabIndex = on ? 0 : -1;
+  });
 }
 
 function setView(view) {
@@ -797,17 +951,13 @@ function setView(view) {
   const analyst = $("analystView");
   if (live) live.hidden = view !== "live";
   if (analyst) analyst.hidden = view !== "analyst";
-  document.querySelectorAll(".view-tab").forEach((btn) => {
-    btn.classList.toggle("active", btn.dataset.view === view);
-  });
-  if (view === "analyst" && !analystData) loadAnalystDesk();
+  syncTabAria(".view-tab", view, "view");
+  if (view === "analyst") loadAnalystDesk();
 }
 
 function setAnalystPanel(panel) {
   analystPanel = panel;
-  document.querySelectorAll(".analyst-subtab").forEach((btn) => {
-    btn.classList.toggle("active", btn.dataset.panel === panel);
-  });
+  syncTabAria(".analyst-subtab", panel, "panel");
   document.querySelectorAll(".analyst-panel").forEach((el) => {
     el.hidden = el.dataset.panel !== panel;
   });
@@ -816,11 +966,19 @@ function setAnalystPanel(panel) {
 function renderTips(tips) {
   const grid = $("tipsGrid");
   if (!grid) return;
-  if (!tips?.length) {
-    grid.innerHTML = `<p class="empty">No tips loaded.</p>`;
+  if (analystSource === "loading" && !tips?.length) {
+    grid.innerHTML = loadingState("Loading market tips…");
     return;
   }
-  grid.innerHTML = tips.map((t) => `
+  const filtered = sortTips(tips).filter((t) => {
+    if (tipsDifficultyFilter === "all") return true;
+    return (t.difficulty || "") === tipsDifficultyFilter;
+  });
+  if (!filtered.length) {
+    grid.innerHTML = emptyState("No tips for this filter", "Try another difficulty level or refresh the desk.");
+    return;
+  }
+  grid.innerHTML = filtered.map((t) => `
     <article class="tip-card">
       <div class="tip-cat">${escapeHtml(t.category)}</div>
       <h3>${escapeHtml(t.title)}</h3>
@@ -835,12 +993,17 @@ function renderTips(tips) {
 function renderTrading(list) {
   const el = $("tradingList");
   if (!el) return;
-  const filtered = (list || []).filter((row) => {
-    if (tradingHorizonFilter === "all") return true;
-    return row.horizon === tradingHorizonFilter;
+  if (analystSource === "loading" && !list?.length) {
+    el.innerHTML = loadingState("Loading trading ideas…");
+    return;
+  }
+  const filtered = sortTrading(list).filter((row) => {
+    if (tradingHorizonFilter !== "all" && row.horizon !== tradingHorizonFilter) return false;
+    if (tradingRiskFilter !== "all" && (row.risk || "medium") !== tradingRiskFilter) return false;
+    return true;
   });
   if (!filtered.length) {
-    el.innerHTML = `<p class="empty">No trading ideas for this filter.</p>`;
+    el.innerHTML = emptyState("No trading ideas match", "Widen horizon or risk filters, or refresh the pack.");
     return;
   }
   el.innerHTML = filtered.map((row) => `
@@ -851,6 +1014,7 @@ function renderTrading(list) {
         <div class="idea-badges">
           ${biasBadge(row.bias)}
           ${riskBadge(row.risk)}
+          ${confidenceBadge(row)}
           <span class="badge">${escapeHtml(row.horizonLabel || row.horizon)}</span>
           ${watchBtn(row.symbol)}
         </div>
@@ -866,25 +1030,47 @@ function renderTrading(list) {
     </article>`).join("");
 }
 
+function fundStrip(row) {
+  const f = row._fundamentals;
+  if (!f) return "";
+  const bits = [];
+  if (f.name) bits.push(`<span class="fund-name">${escapeHtml(f.name)}</span>`);
+  if (f.pe != null) bits.push(`P/E <strong>${escapeHtml(f.pe)}</strong>`);
+  if (f.roe != null) bits.push(`ROE <strong>${escapeHtml(f.roe)}%</strong>`);
+  if (f.div != null) bits.push(`Div <strong>${escapeHtml(f.div)}%</strong>`);
+  if (!bits.length) return "";
+  return `<div class="fund-strip" title="Screener snapshot · illustrative, may lag">${bits.join('<span class="fund-sep">·</span>')}</div>`;
+}
+
 function renderInvesting(list) {
   const el = $("investingList");
   if (!el) return;
-  if (!list?.length) {
-    el.innerHTML = `<p class="empty">No investment ideas loaded.</p>`;
+  if (analystSource === "loading" && !list?.length) {
+    el.innerHTML = loadingState("Loading investment ideas…");
     return;
   }
-  el.innerHTML = list.map((row) => `
+  const filtered = sortByRiskThenId(list).filter((row) => {
+    if (investingRiskFilter === "all") return true;
+    return (row.risk || "medium") === investingRiskFilter;
+  });
+  if (!filtered.length) {
+    el.innerHTML = emptyState("No investment ideas match", "Try another risk filter or refresh.");
+    return;
+  }
+  el.innerHTML = filtered.map((row) => `
     <article class="idea-card">
       <div class="idea-head">
         <span class="idea-sym">${escapeHtml(row.symbol)}</span>
         <span class="idea-action">${escapeHtml(row.stance)}</span>
         <div class="idea-badges">
           ${riskBadge(row.risk)}
+          ${confidenceBadge(row)}
           <span class="badge">${escapeHtml(row.horizonLabel || "Long term")}</span>
           ${watchBtn(row.symbol)}
         </div>
       </div>
       <div class="idea-theme">${escapeHtml(row.theme)}</div>
+      ${fundStrip(row)}
       <p class="idea-body">${escapeHtml(row.thesis)}</p>
       <div class="idea-grid">
         <div class="idea-field">
@@ -906,17 +1092,26 @@ function renderInvesting(list) {
 function renderOptions(list) {
   const el = $("optionsList");
   if (!el) return;
-  if (!list?.length) {
-    el.innerHTML = `<p class="empty">No options ideas loaded.</p>`;
+  if (analystSource === "loading" && !list?.length) {
+    el.innerHTML = loadingState("Loading options ideas…");
     return;
   }
-  el.innerHTML = list.map((row) => `
+  const filtered = sortByRiskThenId(list).filter((row) => {
+    if (optionsRiskFilter === "all") return true;
+    return (row.risk || "medium") === optionsRiskFilter;
+  });
+  if (!filtered.length) {
+    el.innerHTML = emptyState("No options ideas match", "Try another risk filter. Options can result in total loss of premium.");
+    return;
+  }
+  el.innerHTML = filtered.map((row) => `
     <article class="idea-card">
       <div class="idea-head">
         <span class="idea-sym">${escapeHtml(row.underlying)}</span>
         <span class="idea-action">${escapeHtml(row.strategy)}</span>
         <div class="idea-badges">
           ${riskBadge(row.risk)}
+          ${confidenceBadge(row)}
           <span class="badge">${escapeHtml(row.horizonLabel || row.horizon)}</span>
         </div>
       </div>
@@ -934,11 +1129,14 @@ function renderOptions(list) {
 function renderAnalystDesk() {
   const data = analystData || FALLBACK_ANALYST;
   const asOf = $("analystAsOf");
+  const updated = $("analystUpdated");
   const regime = $("analystRegime");
   const bias = $("analystBias");
   const note = $("analystBiasNote");
   const disc = $("analystDisclaimer");
+  const refreshBtn = $("analystRefresh");
   if (asOf) asOf.textContent = data.asOf || "—";
+  if (updated) updated.textContent = formatUpdated(data.generatedAt || analystLoadedAt);
   if (regime) regime.textContent = data.marketRegime || "—";
   if (bias) {
     bias.textContent = data.bias || "—";
@@ -948,42 +1146,185 @@ function renderAnalystDesk() {
   if (disc) {
     disc.innerHTML = `<strong>Full disclaimer:</strong> ${escapeHtml(data.disclaimer || FALLBACK_ANALYST.disclaimer)}`;
   }
+  if (refreshBtn) refreshBtn.disabled = analystSource === "loading";
   renderTips(data.tips);
   renderTrading(data.trading);
   renderInvesting(data.investing);
   renderOptions(data.options);
 }
 
-async function loadAnalystDesk() {
+function readAnalystCache() {
   try {
-    const res = await fetch(`${API_BASE}/api/analyst`);
-    if (!res.ok) throw new Error("analyst api unavailable");
-    analystData = await res.json();
+    const raw = sessionStorage.getItem(ANALYST_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed?.data || !parsed.savedAt) return null;
+    if (Date.now() - parsed.savedAt > ANALYST_CACHE_TTL_MS) return null;
+    return parsed;
   } catch {
-    analystData = FALLBACK_ANALYST;
+    return null;
   }
-  renderAnalystDesk();
+}
+
+function writeAnalystCache(data) {
+  try {
+    sessionStorage.setItem(ANALYST_CACHE_KEY, JSON.stringify({ savedAt: Date.now(), data }));
+  } catch { /* quota */ }
+}
+
+async function enrichInvestingFundamentals(data) {
+  const rows = (data?.investing || []).filter((r) => isWatchableSymbol(r.symbol));
+  await Promise.all(rows.map(async (row) => {
+    try {
+      const f = await fetchFundamentals(row.symbol);
+      if (!f) return;
+      row._fundamentals = {
+        name: f.name || null,
+        pe: f.pe ?? null,
+        roe: f.roe ?? null,
+        div: f.div ?? null,
+      };
+    } catch { /* ignore */ }
+  }));
+}
+
+async function loadAnalystDesk({ force = false } = {}) {
+  if (analystLoadPromise && !force) return analystLoadPromise;
+  if (analystData && !force && analystSource === "api") {
+    renderAnalystDesk();
+    return analystData;
+  }
+
+  if (!force) {
+    const cached = readAnalystCache();
+    if (cached?.data) {
+      analystData = cached.data;
+      analystSource = "cache";
+      analystLoadedAt = new Date(cached.savedAt).toISOString();
+      setAnalystStatus("Showing cached desk · refresh for latest", "cached");
+      renderAnalystDesk();
+      enrichInvestingFundamentals(analystData).then(() => {
+        if (currentView === "analyst") renderInvesting(analystData.investing);
+      });
+    } else {
+      analystSource = "loading";
+      setAnalystStatus("Loading analyst pack…", "loading");
+      renderAnalystDesk();
+    }
+  } else {
+    analystSource = "loading";
+    setAnalystStatus("Refreshing…", "loading");
+    if ($("analystRefresh")) $("analystRefresh").disabled = true;
+  }
+
+  analystLoadPromise = (async () => {
+    try {
+      const res = await fetch(`${API_BASE}/api/analyst`, { cache: force ? "no-store" : "default" });
+      if (!res.ok) throw new Error("analyst api unavailable");
+      const data = await res.json();
+      analystData = data;
+      analystSource = "api";
+      analystLoadedAt = data.generatedAt || new Date().toISOString();
+      writeAnalystCache(data);
+      setAnalystStatus("Live pack from server · illustrative only", "ok");
+      renderAnalystDesk();
+      await enrichInvestingFundamentals(analystData);
+      renderInvesting(analystData.investing);
+      return data;
+    } catch {
+      if (!analystData) {
+        analystData = FALLBACK_ANALYST;
+        analystSource = "fallback";
+        analystLoadedAt = FALLBACK_ANALYST.generatedAt;
+        setAnalystStatus("Offline fallback · start npm start for full pack", "err");
+      } else {
+        analystSource = analystSource === "api" ? "api" : "cache";
+        setAnalystStatus("Refresh failed · showing last known pack", "err");
+      }
+      renderAnalystDesk();
+      return analystData;
+    } finally {
+      analystLoadPromise = null;
+      if ($("analystRefresh")) $("analystRefresh").disabled = false;
+    }
+  })();
+
+  return analystLoadPromise;
+}
+
+function activateChipGroup(container, attr, value) {
+  if (!container) return;
+  container.querySelectorAll(`[${attr}]`).forEach((c) => {
+    c.classList.toggle("active", c.getAttribute(attr) === value);
+  });
 }
 
 function wireAnalystUi() {
   document.querySelectorAll(".view-tab").forEach((btn) => {
     btn.addEventListener("click", () => setView(btn.dataset.view));
   });
+  wireTablist(".view-nav", (tab) => setView(tab.dataset.view));
+
   document.querySelectorAll(".analyst-subtab").forEach((btn) => {
     btn.addEventListener("click", () => setAnalystPanel(btn.dataset.panel));
   });
+  wireTablist(".analyst-subnav", (tab) => setAnalystPanel(tab.dataset.panel));
+
+  const tipsFilters = $("tipsFilters");
+  if (tipsFilters) {
+    tipsFilters.addEventListener("click", (e) => {
+      const chip = e.target.closest("[data-tip-filter]");
+      if (!chip) return;
+      tipsDifficultyFilter = chip.dataset.tipFilter;
+      activateChipGroup(tipsFilters, "data-tip-filter", tipsDifficultyFilter);
+      renderTips(analystData?.tips || FALLBACK_ANALYST.tips);
+    });
+  }
+
   const filters = $("tradingFilters");
   if (filters) {
     filters.addEventListener("click", (e) => {
-      const chip = e.target.closest("[data-filter]");
-      if (!chip) return;
-      tradingHorizonFilter = chip.dataset.filter;
-      filters.querySelectorAll(".chip").forEach((c) => {
-        c.classList.toggle("active", c.dataset.filter === tradingHorizonFilter);
-      });
-      renderTrading(analystData?.trading || FALLBACK_ANALYST.trading);
+      const horizon = e.target.closest("[data-filter]");
+      const risk = e.target.closest("[data-risk-filter]");
+      if (horizon) {
+        tradingHorizonFilter = horizon.dataset.filter;
+        activateChipGroup(filters, "data-filter", tradingHorizonFilter);
+      }
+      if (risk) {
+        tradingRiskFilter = risk.dataset.riskFilter;
+        activateChipGroup(filters, "data-risk-filter", tradingRiskFilter);
+      }
+      if (horizon || risk) renderTrading(analystData?.trading || FALLBACK_ANALYST.trading);
     });
   }
+
+  const invFilters = $("investingFilters");
+  if (invFilters) {
+    invFilters.addEventListener("click", (e) => {
+      const chip = e.target.closest("[data-risk-filter]");
+      if (!chip) return;
+      investingRiskFilter = chip.dataset.riskFilter;
+      activateChipGroup(invFilters, "data-risk-filter", investingRiskFilter);
+      renderInvesting(analystData?.investing || FALLBACK_ANALYST.investing);
+    });
+  }
+
+  const optFilters = $("optionsFilters");
+  if (optFilters) {
+    optFilters.addEventListener("click", (e) => {
+      const chip = e.target.closest("[data-risk-filter]");
+      if (!chip) return;
+      optionsRiskFilter = chip.dataset.riskFilter;
+      activateChipGroup(optFilters, "data-risk-filter", optionsRiskFilter);
+      renderOptions(analystData?.options || FALLBACK_ANALYST.options);
+    });
+  }
+
+  const refreshBtn = $("analystRefresh");
+  if (refreshBtn) {
+    refreshBtn.addEventListener("click", () => loadAnalystDesk({ force: true }));
+  }
+
   const analystView = $("analystView");
   if (analystView) {
     analystView.addEventListener("click", (e) => {
@@ -995,6 +1336,13 @@ function wireAnalystUi() {
       toast(`${sym} added — open Conviction Check on Live desk`);
     });
   }
+}
+
+function fillSymbolSuggestions() {
+  const list = $("symbolSuggestions");
+  if (!list) return;
+  const names = Object.keys(SEED_PRICES).sort();
+  list.innerHTML = names.map((s) => `<option value="${s}"></option>`).join("");
 }
 
 /* ---------- clock / market status ---------- */
@@ -1018,6 +1366,25 @@ $("watchBody").addEventListener("click", (e) => {
   if (rm) { e.stopPropagation(); removeStock(rm.dataset.remove); return; }
   const tr = e.target.closest("tr[data-sym]");
   if (tr) selectStock(tr.dataset.sym);
+});
+
+$("watchBody").addEventListener("keydown", (e) => {
+  if (e.key !== "Enter" && e.key !== " ") return;
+  const tr = e.target.closest("tr[data-sym]");
+  if (!tr || e.target.closest("[data-remove]")) return;
+  e.preventDefault();
+  selectStock(tr.dataset.sym);
+});
+
+let addDebounce;
+$("symbolInput").addEventListener("input", () => {
+  clearTimeout(addDebounce);
+  addDebounce = setTimeout(() => {
+    const v = $("symbolInput").value.trim().toUpperCase();
+    if (v.length >= 2 && SEED_PRICES[v]) {
+      /* datalist already suggests; no-op beyond normalize */
+    }
+  }, 200);
 });
 
 $("alertSave").addEventListener("click", () => {
@@ -1070,7 +1437,9 @@ $("convModal").addEventListener("click", (e) => { if (e.target.id === "convModal
 [...Object.values(CONV_NUM_FIELDS), ...Object.values(CONV_SEL_FIELDS)].forEach((id) => {
   $(id).addEventListener("input", renderConvResult);
 });
-document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeConvModal(); });
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") closeConvModal();
+});
 
 $("setupBannerDismiss").addEventListener("click", () => {
   sessionStorage.setItem("setup-banner-dismissed", "1");
@@ -1080,11 +1449,13 @@ $("setupBannerDismiss").addEventListener("click", () => {
 $("resetBtn").addEventListener("click", () => {
   if (confirm("Clear watchlist, notes, and alerts?")) {
     localStorage.removeItem(LS_KEY);
+    sessionStorage.removeItem(ANALYST_CACHE_KEY);
     location.reload();
   }
 });
 
 wireAnalystUi();
+fillSymbolSuggestions();
 
 /* ---------- boot ---------- */
 function boot() {
@@ -1097,19 +1468,18 @@ function boot() {
   updateClock();
   connectLiveFeed();
   refreshServerStatus();
-  loadAnalystDesk();
   setView("live");
   setAnalystPanel("tips");
+  /* Prefetch analyst in background so desk opens instantly */
+  loadAnalystDesk();
 
   setInterval(() => {
-    if (!liveMode) tick();
-    else checkAlerts();
     if (!liveMode) {
+      tick();
       checkAlerts();
-      renderIndices();
-      renderHeatmap();
-      renderWatchlist();
-      if (state.selected) renderDetail();
+      scheduleRender({ indices: true, heatmap: true, watchlist: true, detail: true });
+    } else {
+      checkAlerts();
     }
   }, 1500);
 

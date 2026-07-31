@@ -29,9 +29,11 @@ const DISCLAIMER =
  * }}
  */
 export function getAnalystDesk() {
-  const asOf = new Date().toISOString().slice(0, 10);
+  const now = new Date();
+  const asOf = now.toISOString().slice(0, 10);
   return {
     asOf,
+    generatedAt: now.toISOString(),
     marketRegime: "Range-to-mildly bullish · watch FII flows & RBI / global cues",
     bias: "neutral",
     biasNote:
