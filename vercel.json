@@ -1,10 +1,22 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "installCommand": "PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm ci",
-  "functions": {
-    "server.js": {
-      "maxDuration": 60,
-      "includeFiles": "data/**"
+  "services": {
+    "market-dashboard": {
+      "root": ".",
+      "framework": "express",
+      "installCommand": "PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm ci",
+      "functions": {
+        "server.js": {
+          "maxDuration": 60,
+          "includeFiles": "public/**"
+        }
+      }
     }
-  }
+  },
+  "rewrites": [
+    {
+      "source": "/(.*)",
+      "destination": { "service": "market-dashboard" }
+    }
+  ]
 }

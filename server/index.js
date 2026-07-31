@@ -125,8 +125,18 @@ app.get("/shoonya/callback", (req, res) => {
 </body></html>`);
 });
 
-// Local/Docker: serve the SPA from public/. On Vercel, public/ is CDN-hosted and express.static is ignored.
+// Serve the SPA from public/. On Vercel, express.static is ignored by the platform,
+// so we also register explicit handlers (files included via vercel.json includeFiles).
 app.use(express.static(PUBLIC_DIR));
+app.get(["/", "/index.html"], (_req, res) => {
+  res.sendFile(join(PUBLIC_DIR, "index.html"));
+});
+app.get("/app.js", (_req, res) => {
+  res.type("application/javascript").sendFile(join(PUBLIC_DIR, "app.js"));
+});
+app.get("/styles.css", (_req, res) => {
+  res.type("text/css").sendFile(join(PUBLIC_DIR, "styles.css"));
+});
 
 async function bootLocal() {
   if (hasShoonyaCredentials()) {
